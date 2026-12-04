@@ -160,6 +160,7 @@ body {
         <span style="font-size:70px">🏆</span>
         <strong>できたね！</strong>
         <div>ぜんぶ つかまえた！</div>
+        <div id="clearTime" style="font-size:36px; font-weight:bold; color:#258654;"></div>
         <button id="again">もういっかい</button>
     </div>
 </div>
@@ -202,6 +203,7 @@ let paused = false;
 let soundEnabled = true;
 let audioContext;
 let lastTime = 0;
+let elapsedTime = 0;
 
 
 // ==============================
@@ -331,9 +333,13 @@ function tapBall(ball) {
 
         updateProgress();
 
-        if (next === 11) {
-            $("finish").style.display = "flex";
-        }
+    if (next === 11) {
+
+        $("clearTime").textContent =
+            elapsedTime.toFixed(1) + " びょう";
+
+        $("finish").style.display = "flex";
+    }
 
     } else {
 
@@ -361,6 +367,7 @@ function startGame() {
     balls = [];
     next = 1;
     paused = false;
+    elapsedTime = 0;
 
     $("finish").style.display = "none";
     $("pause").textContent = "いちじていし";
@@ -538,7 +545,7 @@ function frame(time) {
     lastTime = time;
 
     if (!paused && next <= 10) {
-
+        elapsedTime += dt;
         const speed = Number($("speed").value);
 
         // 位置更新
