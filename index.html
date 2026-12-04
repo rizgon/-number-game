@@ -1,0 +1,608 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>すうじをつかまえろ！</title>
+
+<style>
+body {
+    margin: 0;
+    padding: 12px;
+    font-family: sans-serif;
+    background: #f8faf5;
+    user-select: none;
+}
+
+#header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 22px;
+}
+
+#target {
+    font-size: 40px;
+    font-weight: bold;
+    color: #258654;
+}
+
+#progress {
+    display: flex;
+    gap: 4px;
+    margin: 10px 0;
+}
+
+.step {
+    flex: 1;
+    padding: 6px 0;
+    text-align: center;
+    background: #e0e0e0;
+    border-radius: 5px;
+}
+
+.step.done {
+    background: #369763;
+    color: white;
+}
+
+#field {
+    position: relative;
+    height: 68vh;
+    height: 68dvh;
+    background: #eef5e9;
+    border: 2px solid #b8d0b5;
+    border-radius: 15px;
+    overflow: hidden;
+    touch-action: none;
+}
+
+.ball {
+    position: absolute;
+    top: 0;
+    left: 0;
+}
+
+.ball button {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    border: none;
+    color: white;
+    font-size: 30px;
+    font-weight: bold;
+    box-shadow: 0 3px 0 #0002;
+    cursor: pointer;
+    touch-action: none;
+    padding: 0;
+}
+
+.wrong {
+    animation: shake 0.36s ease-in-out;
+    filter: brightness(0.8);
+}
+
+@keyframes shake {
+    0%, 100% {
+        transform: translateX(0);
+    }
+    15%, 45%, 75% {
+        transform: translateX(-9px) rotate(-9deg);
+    }
+    30%, 60%, 90% {
+        transform: translateX(9px) rotate(9deg);
+    }
+}
+
+#controls {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+#controls button, select, #finish button {
+    padding: 10px;
+    font-size: 16px;
+    border: 1px solid #aaa;
+    border-radius: 8px;
+    background: white;
+    cursor: pointer;
+}
+
+#finish {
+    position: absolute;
+    inset: 0;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #eef5e9f5;
+    z-index: 10;
+    gap: 15px;
+}
+
+#finish strong {
+    font-size: 40px;
+    color: #258654;
+}
+
+.star {
+    position: absolute;
+    pointer-events: none;
+    color: #e8b52b;
+    font-size: 40px;
+    animation: pop 0.45s forwards;
+}
+
+@keyframes pop {
+    to {
+        transform: translateY(-35px) scale(1.8);
+        opacity: 0;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<div id="header">
+    <div>つぎは <span id="target">1</span> ！</div>
+    <div id="score">0 / 10</div>
+</div>
+
+<div id="progress"></div>
+
+<div id="field">
+    <div id="finish">
+        <span style="font-size:70px">🏆</span>
+        <strong>できたね！</strong>
+        <div>ぜんぶ つかまえた！</div>
+        <button id="again">もういっかい</button>
+    </div>
+</div>
+
+<div id="controls">
+    <select id="speed">
+        <option value="0.5">ゆっくり</option>
+        <option value="1" selected>ふつう</option>
+        <option value="1.8">はやい</option>
+    </select>
+
+    <button id="sound">🔊 おと ON</button>
+    <button id="pause">いちじていし</button>
+    <button id="reset">さいしょから</button>
+</div>
+
+<script>
+
+const $ = id => document.getElementById(id);
+
+const field = $("field");
+
+const colors = [
+    "#df665a",
+    "#398acb",
+    "#55a66c",
+    "#d18b29",
+    "#9169c3",
+    "#168f91",
+    "#d36a9a",
+    "#627ac4",
+    "#b08c38",
+    "#d17a4d"
+];
+
+let balls = [];
+let next = 1;
+let radius = 30;
+let paused = false;
+let soundEnabled = true;
+let audioContext;
+let lastTime = 0;
+
+
+// ==============================
+// 効果音
+// ==============================
+
+function playSound(kind) {
+
+    if (!soundEnabled) return;
+
+    try {
+        audioContext = audioContext ||
+            new (window.AudioContext ||
+                 window.webkitAudioContext)();
+
+        if (audioContext.state === "suspended") {
+            audioContext.resume();
+        }
+
+        const time = audioContext.currentTime;
+
+        function tone(freq, start, duration, type, volume) {
+
+            const oscillator = audioContext.createOscillator();
+            const gain = audioContext.createGain();
+
+            oscillator.type = type;
+            oscillator.frequency.value = freq;
+
+            gain.gain.setValueAtTime(0.001, time + start);
+
+            gain.gain.exponentialRampToValueAtTime(
+                volume, time + start + 0.01
+            );
+
+            gain.gain.exponentialRampToValueAtTime(
+                0.001, time + start + duration
+            );
+
+            oscillator.connect(gain);
+            gain.connect(audioContext.destination);
+
+            oscillator.start(time + start);
+            oscillator.stop(time + start + duration + 0.01);
+        }
+
+        if (kind === "wrong") {
+
+            tone(140, 0, 0.12, "triangle", 0.19);
+            tone(110, 0.14, 0.16, "triangle", 0.19);
+
+        } else if (kind === "win") {
+
+            [523, 659, 784, 1047].forEach((freq, i) => {
+                tone(freq, i * 0.15, 0.3, "sine", 0.15);
+            });
+
+        } else {
+
+            tone(784, 0, 0.16, "sine", 0.2);
+            tone(1047, 0.13, 0.25, "sine", 0.17);
+        }
+
+    } catch (error) {
+        console.log(error);
+    }
+}
+
+
+// ==============================
+// 進捗表示
+// ==============================
+
+function updateProgress() {
+
+    $("target").textContent = next <= 10 ? next : "ゴール";
+
+    $("score").textContent = `${next - 1} / 10`;
+
+    $("progress").innerHTML = "";
+
+    for (let n = 1; n <= 10; n++) {
+
+        const step = document.createElement("div");
+
+        step.className = "step";
+
+        if (n < next) {
+            step.classList.add("done");
+        }
+
+        step.textContent = n;
+
+        $("progress").appendChild(step);
+    }
+}
+
+
+// ==============================
+// 数字を押したとき
+// ==============================
+
+function tapBall(ball) {
+
+    if (paused) return;
+
+    if (ball.number === next) {
+
+        playSound(next === 10 ? "win" : "right");
+
+        const star = document.createElement("div");
+
+        star.className = "star";
+        star.textContent = "✦";
+        star.style.left = `${ball.x - 20}px`;
+        star.style.top = `${ball.y - 20}px`;
+
+        field.appendChild(star);
+
+        setTimeout(() => star.remove(), 450);
+
+        ball.element.remove();
+
+        balls = balls.filter(b => b !== ball);
+
+        next++;
+
+        updateProgress();
+
+        if (next === 11) {
+            $("finish").style.display = "flex";
+        }
+
+    } else {
+
+        playSound("wrong");
+
+        ball.button.classList.remove("wrong");
+
+        void ball.button.offsetWidth;
+
+        ball.button.classList.add("wrong");
+    }
+}
+
+
+// ==============================
+// ゲーム初期化
+// ==============================
+
+function startGame() {
+
+    balls.forEach(ball => ball.element.remove());
+
+    field.querySelectorAll(".star").forEach(star => star.remove());
+
+    balls = [];
+    next = 1;
+    paused = false;
+
+    $("finish").style.display = "none";
+    $("pause").textContent = "いちじていし";
+
+    const width = field.clientWidth;
+    const height = field.clientHeight;
+
+    radius = Math.min(38, width / 12, height / 10);
+
+    for (let n = 1; n <= 10; n++) {
+
+        let x, y;
+        let tries = 0;
+
+        // 他の円と重ならない位置を探す
+        do {
+            x = radius + Math.random() * (width - radius * 2);
+            y = radius + Math.random() * (height - radius * 2);
+
+            tries++;
+
+        } while (
+            balls.some(ball =>
+                Math.hypot(ball.x - x, ball.y - y)
+                < radius * 2 + 4
+            ) && tries < 500
+        );
+
+        // 初期速度と方向
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 35 + Math.random() * 25;
+
+        const element = document.createElement("div");
+        const button = document.createElement("button");
+
+        element.className = "ball";
+        element.style.width = `${radius * 2}px`;
+        element.style.height = `${radius * 2}px`;
+
+        button.textContent = n;
+        button.style.background = colors[n - 1];
+
+        element.appendChild(button);
+
+        const ball = {
+            number: n,
+            x: x,
+            y: y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            element: element,
+            button: button
+        };
+
+        button.addEventListener("pointerdown", event => {
+            event.preventDefault();
+            tapBall(ball);
+        });
+
+        button.addEventListener("animationend", () => {
+            button.classList.remove("wrong");
+        });
+
+        field.appendChild(element);
+
+        balls.push(ball);
+    }
+
+    updateProgress();
+    draw();
+}
+
+
+// ==============================
+// 円同士の衝突
+// ==============================
+
+function collide(a, b) {
+
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+
+    const distance = Math.hypot(dx, dy);
+
+    if (distance >= radius * 2 || distance < 0.0001) {
+        return;
+    }
+
+    // 衝突面の法線ベクトル
+    const nx = dx / distance;
+    const ny = dy / distance;
+
+    // 重なりを解消
+    const overlap = (radius * 2 - distance) / 2;
+
+    a.x -= nx * overlap;
+    a.y -= ny * overlap;
+
+    b.x += nx * overlap;
+    b.y += ny * overlap;
+
+    // 法線方向の相対速度
+    const velocity =
+        (a.vx - b.vx) * nx +
+        (a.vy - b.vy) * ny;
+
+    // 接近している場合のみ速度を交換
+    if (velocity > 0) {
+
+        a.vx -= velocity * nx;
+        a.vy -= velocity * ny;
+
+        b.vx += velocity * nx;
+        b.vy += velocity * ny;
+    }
+}
+
+
+// ==============================
+// 壁との衝突
+// ==============================
+
+function bounceWall(ball) {
+
+    const width = field.clientWidth;
+    const height = field.clientHeight;
+
+    if (ball.x < radius) {
+        ball.x = radius;
+        ball.vx = Math.abs(ball.vx);
+    }
+
+    if (ball.x > width - radius) {
+        ball.x = width - radius;
+        ball.vx = -Math.abs(ball.vx);
+    }
+
+    if (ball.y < radius) {
+        ball.y = radius;
+        ball.vy = Math.abs(ball.vy);
+    }
+
+    if (ball.y > height - radius) {
+        ball.y = height - radius;
+        ball.vy = -Math.abs(ball.vy);
+    }
+}
+
+
+// ==============================
+// 描画
+// ==============================
+
+function draw() {
+
+    balls.forEach(ball => {
+
+        ball.element.style.transform =
+            `translate(${ball.x - radius}px, ${ball.y - radius}px)`;
+
+    });
+}
+
+
+// ==============================
+// メインループ
+// ==============================
+
+function frame(time) {
+
+    const dt = lastTime
+        ? Math.min((time - lastTime) / 1000, 0.04)
+        : 0;
+
+    lastTime = time;
+
+    if (!paused && next <= 10) {
+
+        const speed = Number($("speed").value);
+
+        // 位置更新
+        for (const ball of balls) {
+
+            ball.x += ball.vx * dt * speed;
+            ball.y += ball.vy * dt * speed;
+        }
+
+        // 円同士の衝突判定
+        for (let i = 0; i < balls.length; i++) {
+
+            for (let j = i + 1; j < balls.length; j++) {
+
+                collide(balls[i], balls[j]);
+            }
+        }
+
+        // 壁との衝突判定
+        balls.forEach(bounceWall);
+
+        draw();
+    }
+
+    requestAnimationFrame(frame);
+}
+
+
+// ==============================
+// 操作ボタン
+// ==============================
+
+$("reset").onclick = startGame;
+$("again").onclick = startGame;
+
+$("pause").onclick = () => {
+
+    paused = !paused;
+
+    $("pause").textContent =
+        paused ? "つづける" : "いちじていし";
+};
+
+$("sound").onclick = () => {
+
+    soundEnabled = !soundEnabled;
+
+    $("sound").textContent =
+        soundEnabled ? "🔊 おと ON" : "🔇 おと OFF";
+
+    if (soundEnabled) {
+        playSound("right");
+    }
+};
+
+
+// ==============================
+// ゲーム開始
+// ==============================
+
+startGame();
+
+requestAnimationFrame(frame);
+
+</script>
+</body>
+</html>
